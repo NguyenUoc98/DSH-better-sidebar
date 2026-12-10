@@ -833,6 +833,38 @@ body[data-dsh-sidebar-dragging] .bottomPanel {
   background: var(--dsw-alias-interactive-bg-hover);
 }
 
+/* The row's icon slot. A flex item shrinks by default, and a deep indent plus a
+   long name squeezed the glyph until it distorted — the slot is therefore fixed
+   and never shrinks; the icon inside keeps the square edge its factory was
+   asked for. */
+.explorerIcon {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+}
+
+.explorerIcon > * {
+  width: 14px;
+  height: 14px;
+}
+
+/* The directory disclosure: a chevron ahead of the folder glyph, rotated a
+   quarter turn while the directory is open. Decorative — the row itself is the
+   button, so a click anywhere on it toggles, and the chevron is not a target of
+   its own. */
+.explorerChevron {
+  flex: none;
+  color: var(--dsw-alias-label-tertiary);
+  transition: transform 120ms var(--ds-ease-in-out);
+}
+
+.explorerChevronOpen {
+  transform: rotate(90deg);
+}
+
 /* A multi-selected row: the native selected fill plus the design's 2px
    inset accent bar (a pseudo element, so metrics never shift between rows).
    Distinct from the reveal tint below — a reveal is "here it is", a
@@ -1404,24 +1436,27 @@ body[data-dsh-sidebar-dragging] .bottomPanel {
   flex-direction: column;
 }
 
-/* The docked file tree: the wrapper owns the (drag-adjustable) width and
-   the hairline separation; the resize handle is a wider invisible strip on
-   its left edge with a hover affordance. */
+/* The docked file tree: the wrapper owns the (drag-adjustable) width and the
+   hairline separation. `order: -1` puts it at the LEFT edge of the editor body
+   while the markup keeps the editor first — a reorder here cannot disturb the
+   viewer's DOM. The resize handle is a wider invisible strip on its RIGHT edge,
+   against the editor it resizes. */
 .editorTreeDock {
   position: relative;
   flex: none;
   min-height: 0;
   display: flex;
-  border-left: 1px solid var(--dsw-alias-border-l1);
+  order: -1;
+  border-right: 1px solid var(--dsw-alias-border-l1);
 }
 
 .editorTreeResize {
   position: absolute;
   top: 0;
   bottom: 0;
-  /* Inside the dock (left edge): pointer capture on the handle keeps the
+  /* Inside the dock (right edge): pointer capture on the handle keeps the
      drag alive even when the pointer leaves the strip. */
-  left: 0;
+  right: 0;
   width: 6px;
   cursor: col-resize;
   touch-action: none;

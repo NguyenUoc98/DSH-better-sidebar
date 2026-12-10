@@ -26,7 +26,7 @@ import type {
   SidebarSessionInput,
   SidebarSessionOccurrence,
 } from '../context-types.ts'
-import { baseName, workspaceRelativePath } from './paths.ts'
+import { baseName, isAbsolutePath, workspaceRelativePath } from './paths.ts'
 
 /**
  * One structured reference to insert as a chip: the compact `label` the
@@ -381,13 +381,20 @@ export function insertWorkspaceReference(ctx: Context, sessionId: string, path: 
     const root = snapshot?.phase === 'ready' && snapshot.state === 'idle'
       ? snapshot.items.find(workspace => workspace.sessionIds.includes(sessionId))?.path
       : undefined
-    const relative = workspaceRelativePath(root, path)
-    if (relative === undefined) {
+    // A path outside the workspace root — the multi-root workspace plugin's
+    // additional roots sit beside it — is still addressable: the host's `@`
+    // grammar takes an absolute path as readily as a root-relative one
+    // (FILE_REFERENCE_PROMPT in @deepseek-ai/dsh-file-reference: "absolute paths
+    // identify files or directories on the host"). Only a relative token needs
+    // the root, so an absolute path is used as it is instead of dropping the
+    // reference entirely.
+    const token = workspaceRelativePath(root, path) ?? (isAbsolutePath(path) ? path : undefined)
+    if (token === undefined) {
       console.warn('[dsh-better-sidebar] reference insert skipped: workspace root unavailable or path outside workspace')
       return false
     }
     if (isDir) {
-      const mention = directoryMention(relative)
+      const mention = directoryMention(token)
       if (mention === undefined) {
         console.warn('[dsh-better-sidebar] reference insert skipped: path cannot be represented as a mention')
         return false
@@ -396,7 +403,7 @@ export function insertWorkspaceReference(ctx: Context, sessionId: string, path: 
       // directory inserts need their own separator for the next @ click.
       return appendToDraft(ctx, sessionId, `${mention} `)
     }
-    const file = mentionFor(relative, 'file')
+    const file = mentionFor(token, 'file')
     if (file === undefined) {
       console.warn('[dsh-better-sidebar] reference insert skipped: path cannot be represented as a mention')
       return false

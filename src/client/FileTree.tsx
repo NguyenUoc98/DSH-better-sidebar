@@ -348,7 +348,7 @@ const FileRow = memo(function FileRow(props: FileRowProps): ReactNode {
       onDrop={(event) => { actions.drop(event, entry.path, false) }}
       onContextMenu={(event) => { actions.contextMenu(event, entry.path, false) }}
     >
-      {icon}
+      <span className={css.explorerIcon}>{icon}</span>
       <span className={clsx(css.explorerName, gitTone !== undefined && css.explorerGitName)} data-git-tone={gitTone}>
         {entry.name}
       </span>
@@ -454,7 +454,12 @@ const DirRow = memo(function DirRow(props: DirRowProps): ReactNode {
       onDrop={(event) => { actions.drop(event, target.path, true) }}
       onContextMenu={(event) => { actions.contextMenu(event, target.path, true) }}
     >
-      {icon}
+      <IconChevronRightOutlineRegular
+        size={14}
+        className={clsx(css.explorerChevron, expanded && css.explorerChevronOpen)}
+        aria-hidden
+      />
+      <span className={css.explorerIcon}>{icon}</span>
       <span className={clsx(css.explorerName, gitChanged && css.explorerDirChanged)}>
         {chain.length > 1 ? chain.map(link => link.name).join('/') : entry.name}
       </span>
@@ -511,7 +516,7 @@ const RootRow = memo(function RootRow(props: RootRowProps): ReactNode {
       onDrop={(event) => { actions.drop(event, path, true) }}
       onContextMenu={(event) => { actions.contextMenu(event, path, true) }}
     >
-      {icon}
+      <span className={css.explorerIcon}>{icon}</span>
       <span className={clsx(css.explorerName, gitChanged && css.explorerDirChanged)}>{baseName(path)}</span>
       {copied
         ? <span className={css.explorerCopied}>{t('copied')}</span>
@@ -614,6 +619,10 @@ export function FileTree(props: {
   onPathDeleted?: (path: string, isDir: boolean) => void
   /** Bump to wipe the level cache and reload the visible set. */
   refreshTick: number
+  /** The path the caller is showing in its editor: that row renders as active,
+   *  so the tree marks where the open file came from. Absent on surfaces with
+   *  no editor, where no row is ever active. */
+  activePath?: string
   /** Upload into `dir` (absolute, inside the workspace); runs in the caller. */
   onUploadRequest: (dir: string, items: UploadItem[]) => void
   /** True while an upload is in flight (drops are ignored). */
@@ -2294,7 +2303,7 @@ export function FileTree(props: {
                   expanded={isOpen}
                   iconsVersion={iconsVersion}
                   service={service}
-                  selected={selected.has(entry.path)}
+                  selected={selected.has(entry.path) || entry.path === props.activePath}
                   // Reveal-anchor: a reveal names a specific directory, which
                   // may be a MID-chain link — mark the row that renders it.
                   revealed={chain.some(link => revealedSet.has(link.path))}
@@ -2315,7 +2324,7 @@ export function FileTree(props: {
               depth={depth}
               iconsVersion={iconsVersion}
               service={service}
-              selected={selected.has(entry.path)}
+              selected={selected.has(entry.path) || entry.path === props.activePath}
               revealed={revealedSet.has(entry.path)}
               dropTarget={dropTarget === parentOf(entry.path)}
               gitTone={git?.tone}

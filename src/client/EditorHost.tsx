@@ -166,7 +166,14 @@ export function EditorHost(props: {
 }) {
   const { ctx, store, scope, tab, expanded, revealed, onToggleDir, onReferenceFile } = props
   const visible = props.visible !== false
-  const path = tab.path ?? ''
+  // The path this tab edits. A path-less window (the Files tab) previews a file
+  // IN PLACE: it keeps its own identity — title, docked tree, panel width — and
+  // shows the file through `meta.previewPath`, so opening a file never takes the
+  // Files tab away. Every consumer below reads this one value, which makes the
+  // preview an ordinary editor for the loading, dirty, toolbar and save paths.
+  const ownPath = tab.path ?? ''
+  const previewPath = metaOf(tab).previewPath
+  const path = ownPath === '' && typeof previewPath === 'string' ? previewPath : ownPath
   const title = tab.title
   // A folder window: the model's `sidebar_open` (or any caller) opens a
   // directory as an editor tab carrying `meta.dir: true` with the directory
@@ -351,6 +358,14 @@ export function EditorHost(props: {
         // backup too, or the next open would offer the discarded bytes back.
         clearDraftBackup(scope.sessionId, path)
       }
+      // A path-less window (the Files tab) previews the file WITHOUT becoming
+      // it: its own `path` stays empty, so the tab keeps its title and the tree
+      // stays docked beside the preview. Writing `path` instead would retitle
+      // the tab and take the Files tab away.
+      if (ownPath === '') {
+        ctx.get('betterSidebar')?.updateTab(tab.id, { meta: { ...metaOf(tab), previewPath: absolute } }, scope.sessionId)
+        return
+      }
       ctx.get('betterSidebar')?.updateTab(tab.id, { path: absolute, title: baseName(absolute) }, scope.sessionId)
     } else {
       openSidebarFile(ctx, scope.sessionId, absolute, { cwd: scope.cwd })
@@ -471,7 +486,7 @@ export function EditorHost(props: {
   // The docked panel's drag-resize: pointer capture on the handle itself
   // (no window listeners — the captured pointer keeps tracking even off the
   // handle). Local width while dragging, persisted into meta.treeWidth on
-  // release. The panel docks right, so dragging LEFT widens it.
+  // release. The panel docks LEFT, so dragging RIGHT widens it.
   // Moves are BATCHED per frame (createFrameBatcher): applying every
   // pointermove is a setState that re-renders this host AND the editor
   // viewer below it (CodeMirror re-lays out on the width change) at event
@@ -493,7 +508,7 @@ export function EditorHost(props: {
   const onResizeMove = (event: React.PointerEvent): void => {
     const drag = dragRef.current
     if (drag === null) return
-    pendingWidthRef.current = clampTreeWidth(drag.startWidth + (drag.startX - event.clientX))
+    pendingWidthRef.current = clampTreeWidth(drag.startWidth + (event.clientX - drag.startX))
     dragBatcher.schedule(() => setDragWidth(pendingWidthRef.current))
   }
   const onResizeEnd = (event: React.PointerEvent): void => {
@@ -506,7 +521,7 @@ export function EditorHost(props: {
     dragBatcher.flushNow()
     dragRef.current = null
     setDragWidth(null)
-    const finalWidth = clampTreeWidth(drag.startWidth + (drag.startX - event.clientX))
+    const finalWidth = clampTreeWidth(drag.startWidth + (event.clientX - drag.startX))
     if (finalWidth !== treeWidthOf(tab)) patchMeta(ctx, tab, scope.sessionId, { treeWidth: finalWidth })
   }
 
@@ -1027,6 +1042,7 @@ export function EditorHost(props: {
               onPathDeleted={onPathDeleted}
               exclude={exclude}
               service={ctx.get('betterSidebar')}
+              activePath={path === '' ? undefined : path}
             />
           </div>
         )}

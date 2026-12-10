@@ -28,6 +28,7 @@ import {
 } from './config.ts'
 import { createProbeGate, listDirectory, messageOf, parentOf, requireAbsolute, rootLabel, type SidebarFsEntry } from './fs-tree.ts'
 import { resolveSessionPath } from './session-path.ts'
+import { registeredRoots, samePath } from './multi-root-roots.ts'
 import { createWorkspaceFile, mkdirWorkspaceEntry, renameWorkspaceEntry, removeWorkspaceEntry, writeWorkspaceText, writeWorkspaceUpload } from './fs-operations.ts'
 import { resolveTarget } from './path-security.ts'
 import { searchFiles } from './fs-search.ts'
@@ -825,7 +826,11 @@ function buildApi(
     },
     'session.cwd': async (payload) => {
       const { sessionId, cwd } = await cwdOf(payload)
-      return { sessionId, cwd, root: rootLabel(cwd), parent: parentOf(cwd) ?? null }
+      // Directories the multi-root workspace plugin registered for this session.
+      // They sit BESIDE the session root, so nothing that walks down from `cwd`
+      // can reach them; the tree draws one section per root.
+      const roots = await registeredRoots(await sessionCwdOf(ctx, sessionId)).catch(() => [])
+      return { sessionId, cwd, root: rootLabel(cwd), parent: parentOf(cwd) ?? null, roots }
     },
     'fs.tree': async (payload) => {
       const { cwd } = await cwdOf(payload)
@@ -865,6 +870,12 @@ function buildApi(
       // shares one gate, so the bounds do not multiply (64 × 32 opendirs on a
       // cold mount of a wide tree). Cache hits never touch the gate.
       const gate = createProbeGate()
+      // Directories the multi-root workspace plugin registered for this session.
+      // They sit BESIDE the session root, so the root's OWN listing is the only
+      // place the tree can show them as its children. Each rides as an ordinary
+      // directory entry carrying its real absolute path: expanding one lists
+      // that directory, and every later operation addresses it correctly.
+      const extraRoots = await registeredRoots(await sessionCwdOf(ctx, requireString(payload, 'sessionId'))).catch(() => [])
       const levels = await Promise.all(paths.map(async (raw): Promise<SidebarFsLevel> => {
         // A session-relative path is accepted here (the tree already carries
         // cwd-relative paths); `fs.tree` itself keeps requiring absolute
@@ -874,7 +885,14 @@ function buildApi(
         const homeRelative = raw === '~' || raw.startsWith('~/') || raw.startsWith('~\\')
         const requested = isAbsolute(raw) || homeRelative ? raw : `${cwd}${sep}${raw}`
         try {
-          return await listDirectory(resolveTarget(cwd, requested), resolved.listLimit, exclude, gate)
+          const level = await listDirectory(resolveTarget(cwd, requested), resolved.listLimit, exclude, gate)
+          if (extraRoots.length === 0 || !samePath(level.path, cwd)) return level
+          const entries = [...level.entries]
+          for (const root of extraRoots) {
+            if (entries.some((entry) => samePath(entry.path, root))) continue
+            entries.push({ name: rootLabel(root), path: root, isDir: true, hidden: false, isSymlink: false, broken: false })
+          }
+          return { ...level, entries }
         } catch (error) {
           // Per-level failure: the batch itself stays a success (one unreadable
           // directory must not blank the whole tree).

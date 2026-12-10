@@ -15,6 +15,7 @@ import { readdir, realpath } from 'node:fs/promises'
 import { join } from 'node:path'
 import { spawn } from 'node:child_process'
 import { resolve } from 'node:path'
+import { registeredRoots } from './multi-root-roots.ts'
 
 /** A parsed porcelain status entry (v1 XY convention). */
 export interface GitStatusEntry {
@@ -840,6 +841,14 @@ async function discoverRepoRoots(cwd: string): Promise<string[]> {
       for (const name of subdirs.sort((left, right) => left.localeCompare(right))) next.push(join(dir, name))
     }
     level = next
+  }
+  // Directories the multi-root workspace plugin registered for this session.
+  // They sit BESIDE the cwd (a hub directory's repositories), so the scan above
+  // can never reach them, and a session parked on the hub would otherwise offer
+  // no repository at all. The sandbox already grants these paths; this only
+  // makes them candidates for the same checks every scanned root passes.
+  for (const root of await registeredRoots(cwd)) {
+    if (!roots.some(existing => pathIdentity(existing) === pathIdentity(root))) roots.push(root)
   }
   return roots
 }

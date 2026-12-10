@@ -94,12 +94,15 @@ export function TreePanel(props: {
   full?: boolean
   /** The sidebar registry service (file-icon registrations; passed through to FileTree). */
   service?: BetterSidebarService
+  /** The path the editor is showing (passed through to FileTree): its row is
+   *  marked active. Absent when this panel has no editor beside it. */
+  activePath?: string
 }) {
   const {
     sessionId, cwd, expanded, revealed, onToggle, onOpenFile, onOpenFileNewTab, onOpenFileSide,
     openInApp, openWithTargets, openWithPinned, openWithSsh, onOpenWith, onToggleOpenWithPin,
     openWithShowPluginTargets, exclude,
-    onReferenceFile, onPathRenamed, onPathDeleted, visible, full, service,
+    onReferenceFile, onPathRenamed, onPathDeleted, visible, full, service, activePath,
   } = props
   const [query, setQuery] = useState('')
   const [results, setResults] = useState<{ matches: string[]; dirs: string[]; truncated: boolean } | null>(null)
@@ -406,6 +409,7 @@ export function TreePanel(props: {
         visible={visible !== false}
         sort={sort}
         service={service}
+        activePath={activePath}
       />
       {upload !== null && (
         <UploadOverlay
