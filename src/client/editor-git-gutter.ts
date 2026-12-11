@@ -32,7 +32,7 @@ import { EditorView, GutterMarker, gutter, gutterLineClass, hoverTooltip, type T
 import { api, type GitBlameLine, type SessionScope } from './api.ts'
 import { parseUnifiedDiff, unifiedSegments } from './diff/rows.ts'
 import { relativeTime } from './locales.ts'
-import { useGitStatus } from './ui/git-status.ts'
+import { invalidateGitStatus, useGitStatus } from './ui/git-status.ts'
 import css from './sidebar.module.css'
 
 /** The change class of one line, as the gutter paints it. */
@@ -337,13 +337,20 @@ export function useEditorGitGutter(options: EditorGitGutterOptions): ReadonlyMap
   const status = useGitStatus(scope, { visible: active, poll: false })
   const entry = active ? status.statusOf(path) : undefined
   const [kinds, setKinds] = useState<ReadonlyMap<number, GitLineKind>>(EMPTY_KINDS)
-  const refresh = status.refresh
 
   /**
    * One event-driven re-read when the gutter's question changes: a DIFFERENT
    * file, or the SAME file after a save. Deliberately not on mount — when no
    * other surface holds the status, `retain` has already fetched one answer,
    * and a second request in the same commit would only duplicate that scan.
+   *
+   * A save invalidates the WHOLE session rather than this gutter's own key:
+   * the store keys a slot by session + cwd + repoRoot + worktree, and the file
+   * tree subscribes without a repoRoot, so `status.refresh()` refreshed a
+   * different slot and the tree kept its pre-save colours until its own slow
+   * poll came round. `invalidateGitStatus` refreshes every live key of the
+   * session — the same call stage/commit/discard already use, and the reason
+   * its contract says the tree and the changes page never disagree.
    */
   const lastAsk = useRef<string | null>(null)
   useEffect(() => {
@@ -352,8 +359,8 @@ export function useEditorGitGutter(options: EditorGitGutterOptions): ReadonlyMap
     const previous = lastAsk.current
     lastAsk.current = ask
     if (previous === null || previous === ask) return
-    refresh()
-  }, [active, path, revision, refresh])
+    invalidateGitStatus(scope.sessionId)
+  }, [active, path, revision, scope.sessionId])
 
   useEffect(() => {
     // A fresh change set invalidates the file's blame memo (the lines that
