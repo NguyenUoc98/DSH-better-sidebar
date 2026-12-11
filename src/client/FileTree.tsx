@@ -408,14 +408,15 @@ interface DirRowProps {
   selected: boolean
   revealed: boolean
   dropTarget: boolean
-  /** A change exists at or below this directory (tinted, never lettered). */
-  gitChanged: boolean
+  /** The aggregate tone of the changes below this directory (tinted, never
+   *  lettered). */
+  gitTone: GitTone | undefined
   copied: boolean
   actions: RowActions
 }
 
 const DirRow = memo(function DirRow(props: DirRowProps): ReactNode {
-  const { entry, chain, depth, expanded, iconsVersion, service, selected, revealed, dropTarget, gitChanged, copied, actions } = props
+  const { entry, chain, depth, expanded, iconsVersion, service, selected, revealed, dropTarget, gitTone, copied, actions } = props
   void iconsVersion
   // The row's ACTIONS target the chain's deepest link: that is the directory
   // the user sees expanded (`a/b/c`), so dropping into it, renaming it or
@@ -460,7 +461,7 @@ const DirRow = memo(function DirRow(props: DirRowProps): ReactNode {
         aria-hidden
       />
       <span className={css.explorerIcon}>{icon}</span>
-      <span className={clsx(css.explorerName, gitChanged && css.explorerDirChanged)}>
+      <span className={clsx(css.explorerName, gitTone !== undefined && css.explorerGitName)} data-git-tone={gitTone}>
         {chain.length > 1 ? chain.map(link => link.name).join('/') : entry.name}
       </span>
       {entry.isSymlink && <IconLinkOutlineRegular size={12} className={css.explorerSymlink} />}
@@ -495,14 +496,14 @@ interface RootRowProps {
   service: BetterSidebarService | undefined
   /** A drag hovers the workspace root (drop target). */
   dropTarget: boolean
-  /** A change exists at or below the root (tinted). */
-  gitChanged: boolean
+  /** The aggregate tone of the changes below the root (tinted). */
+  gitTone: GitTone | undefined
   copied: boolean
   actions: RowActions
 }
 
 const RootRow = memo(function RootRow(props: RootRowProps): ReactNode {
-  const { path, iconsVersion, service, dropTarget, gitChanged, copied, actions } = props
+  const { path, iconsVersion, service, dropTarget, gitTone, copied, actions } = props
   void iconsVersion
   const icon = service !== undefined ? service.folderIcon(path, true, 14) : builtinFolderIcon(14)
   return (
@@ -517,7 +518,7 @@ const RootRow = memo(function RootRow(props: RootRowProps): ReactNode {
       onContextMenu={(event) => { actions.contextMenu(event, path, true) }}
     >
       <span className={css.explorerIcon}>{icon}</span>
-      <span className={clsx(css.explorerName, gitChanged && css.explorerDirChanged)}>{baseName(path)}</span>
+      <span className={clsx(css.explorerName, gitTone !== undefined && css.explorerGitName)} data-git-tone={gitTone}>{baseName(path)}</span>
       {copied
         ? <span className={css.explorerCopied}>{t('copied')}</span>
         : (
@@ -2308,7 +2309,7 @@ export function FileTree(props: {
                   // may be a MID-chain link — mark the row that renders it.
                   revealed={chain.some(link => revealedSet.has(link.path))}
                   dropTarget={dropTarget === tail.path}
-                  gitChanged={gitStatus.dirHasChanges(entry.path)}
+                  gitTone={gitStatus.dirTone(entry.path)}
                   copied={copiedPath === entry.path}
                   actions={actions}
                 />
@@ -2397,7 +2398,7 @@ export function FileTree(props: {
             iconsVersion={iconsVersion}
             service={service}
             dropTarget={dropTarget === root}
-            gitChanged={gitStatus.dirHasChanges(root)}
+            gitTone={gitStatus.dirTone(root)}
             copied={copiedPath === root}
             actions={actions}
           />

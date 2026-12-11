@@ -340,7 +340,7 @@ export default [
     clean: false,
   },
   // Official profile channel: bundle id = package name (package.json `name`).
-  clientBundle('dsh-better-sidebar', 'client.js'),
+  clientBundle('@uocnv1998/dsh-better-sidebar', 'client.js'),
   // Third-party registry channel: bundle id = the market manifest's id
   // (dsh.plugin.json). DSH never reads that file — the official profile
   // channel is the package-name bundle above, declared through

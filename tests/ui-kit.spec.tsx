@@ -94,9 +94,11 @@ describe('useGitStatus', () => {
     // separators still color the row.
     expect(view?.statusOf('\\ws\\SRC\\a.ts')?.letter).toBe('M')
     expect(view?.statusOf('/ws/src/other.ts')).toBeUndefined()
-    expect(view?.dirHasChanges('/ws/src')).toBe(true)
-    expect(view?.dirHasChanges('/ws')).toBe(true)
-    expect(view?.dirHasChanges('/ws/docs')).toBe(false)
+    expect(view?.dirTone('/ws/src')).toBe('modified')
+    // /ws holds a modified file and an untracked one: the folder takes the
+    // more significant tone.
+    expect(view?.dirTone('/ws')).toBe('modified')
+    expect(view?.dirTone('/ws/docs')).toBeUndefined()
     await unmount()
   })
 

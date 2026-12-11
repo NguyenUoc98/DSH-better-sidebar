@@ -173,14 +173,30 @@ function sameStatus(a: GitStatusResult, b: GitStatusResult): boolean {
 interface Index {
   /** Normalized absolute path → status (files only). */
   files: Map<string, GitFileStatus>
-  /** Normalized absolute directories that contain at least one changed file. */
-  dirs: Set<string>
+  /** Normalized absolute directories that contain a change below them → the
+   *  aggregate tone of those changes. */
+  dirs: Map<string, GitTone>
+}
+
+/**
+ * Which tone a directory takes when the files below it disagree, most
+ * significant first: a folder holding a modified file reads as modified
+ * (orange), one holding only new files reads as new (green). Conflict and
+ * deletion outrank a plain edit — those are the ones the user must act on.
+ */
+const DIR_TONE_ORDER: readonly GitTone[] = [
+  'conflict', 'deleted', 'modified', 'renamed', 'added', 'untracked', 'copied',
+]
+
+function mergeDirTone(current: GitTone | undefined, next: GitTone): GitTone {
+  if (current === undefined) return next
+  return DIR_TONE_ORDER.indexOf(next) < DIR_TONE_ORDER.indexOf(current) ? next : current
 }
 
 /** Build the lookup index for one snapshot (once per snapshot, O(rows × depth)). */
 function buildIndex(snapshot: GitStatusResult): Index {
   const files = new Map<string, GitFileStatus>()
-  const dirs = new Set<string>()
+  const dirs = new Map<string, GitTone>()
   const root = snapshot.root
   if (!snapshot.isRepo || root === undefined) return { files, dirs }
   for (const entry of snapshot.entries) {
@@ -188,11 +204,12 @@ function buildIndex(snapshot: GitStatusResult): Index {
     if (status === undefined) continue
     const absolute = normPath(joinRoot(root, entry.path))
     files.set(absolute, status)
+    // Every ancestor, and never stopping at one already known: the entry
+    // above it may still have to raise this directory's tone.
     let at = absolute.lastIndexOf('/')
     while (at > 0) {
       const dir = absolute.slice(0, at)
-      if (dirs.has(dir)) break
-      dirs.add(dir)
+      dirs.set(dir, mergeDirTone(dirs.get(dir), status.tone))
       at = dir.lastIndexOf('/')
     }
   }
@@ -443,7 +460,7 @@ function release(slot: Slot, poll: boolean): void {
 /** The index for the current snapshot, rebuilt only when the snapshot changed. */
 function indexOf(slot: Slot): Index {
   if (slot.index === null || slot.indexSource !== slot.snapshot) {
-    slot.index = slot.snapshot === null ? { files: new Map(), dirs: new Set() } : buildIndex(slot.snapshot)
+    slot.index = slot.snapshot === null ? { files: new Map(), dirs: new Map() } : buildIndex(slot.snapshot)
     slot.indexSource = slot.snapshot
   }
   return slot.index
@@ -471,8 +488,9 @@ export interface GitStatusView {
   refresh(): void
   /** The status of one absolute path, or undefined when clean/unknown. */
   statusOf(absolutePath: string): GitFileStatus | undefined
-  /** Whether `absoluteDir` or anything under it has a change. */
-  dirHasChanges(absoluteDir: string): boolean
+  /** The aggregate tone of the changes below `absoluteDir` (undefined when
+   *  the directory is clean). */
+  dirTone(absoluteDir: string): GitTone | undefined
 }
 
 /**
@@ -512,10 +530,10 @@ export function useGitStatus(
     (absolutePath: string) => indexOf(slot).files.get(normPath(absolutePath)),
     [slot],
   )
-  const dirHasChanges = useCallback(
-    (absoluteDir: string) => indexOf(slot).dirs.has(normPath(absoluteDir)),
+  const dirTone = useCallback(
+    (absoluteDir: string) => indexOf(slot).dirs.get(normPath(absoluteDir)),
     [slot],
   )
 
-  return { snapshot: slot.snapshot, loading: slot.loading, error: slot.error, refresh, statusOf, dirHasChanges }
+  return { snapshot: slot.snapshot, loading: slot.loading, error: slot.error, refresh, statusOf, dirTone }
 }

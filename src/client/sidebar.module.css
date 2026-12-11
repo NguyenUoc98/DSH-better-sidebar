@@ -894,12 +894,6 @@ body[data-dsh-sidebar-dragging] .bottomPanel {
 .explorerGitName[data-git-tone='copied'] { color: var(--dsw-alias-state-success-primary); }
 .explorerGitName[data-git-tone='conflict'] { color: var(--dsw-alias-state-error-primary); }
 
-/* A directory with a change anywhere below it: tinted, but never lettered
-   (the letter belongs to the file that actually changed). */
-.explorerDirChanged {
-  color: var(--dsw-alias-state-business-primary);
-}
-
 /* A "Show in folder" reveal highlight: the target row stays tinted until
    the transient reveal set is cleared (a reload starts unhighlighted).
    The DSH business-blue surface (the same source the host's nav items use

@@ -2,7 +2,8 @@
  * FileTree git ink (VS Code style): the tree reads the plugin's SHARED
  * `useGitStatus` store — a changed file's name takes its tone class and a
  * letter badge whose tooltip is the status word, a directory with a change
- * anywhere below it is tinted without a letter, a clean file stays plain, and
+ * anywhere below it takes the tone of its most significant change without a
+ * letter, a clean file stays plain, and
  * a non-repo (or unavailable git) degrades silently to plain rows.
  */
 // @vitest-environment jsdom
@@ -113,12 +114,19 @@ describe('FileTree git ink', () => {
     expect(badge?.getAttribute('title')).toBe('Modified')
   })
 
-  it('tints a directory that contains a change below it, without a letter', async () => {
+  it('tints a directory with the tone of the change below it, without a letter', async () => {
     gitStatus.mockResolvedValue(REPO)
     harness = await mountTree()
+    // Only an untracked file below /tmp/sub: the folder reads as new (green).
     const row = rowByName(harness.container, 'sub')
-    expect(nameSpan(row).className).toContain('explorerDirChanged')
+    expect(nameSpan(row).getAttribute('data-git-tone')).toBe('untracked')
+    expect(nameSpan(row).className).toContain('explorerGitName')
     expect(row.querySelector('[class*="statusBadge"]')).toBeNull()
+    // The root holds a modified file too, and a modification outranks a
+    // new file: the folder must not read as new. (The root row is not a
+    // button, so it is found by its title.)
+    const rootRow = harness.container.querySelector<HTMLElement>('[title="/tmp"]')!
+    expect(nameSpan(rootRow).getAttribute('data-git-tone')).toBe('modified')
   })
 
   it('leaves a clean file plain', async () => {
@@ -136,6 +144,7 @@ describe('FileTree git ink', () => {
     expect(nameSpan(file).getAttribute('data-git-tone')).toBeNull()
     expect(nameSpan(file).className).not.toContain('explorerGitName')
     const dir = rowByName(harness.container, 'sub')
-    expect(nameSpan(dir).className).not.toContain('explorerDirChanged')
+    expect(nameSpan(dir).getAttribute('data-git-tone')).toBeNull()
+    expect(nameSpan(dir).className).not.toContain('explorerGitName')
   })
 })
