@@ -34,6 +34,7 @@ import { SubagentView } from '../SubagentView.tsx'
 import { consumeSidechatSeed, SideChatView, sidechatThreadIdOf } from '../SideChatView.tsx'
 import { LazyTerminalBottom } from '../terminal-lazy.tsx'
 import { INSTANCE_FIELD, closeBottomTerminal, webTerminals } from '../terminal-client.ts'
+import { TerminalRootMenu } from '../terminal-root-menu.tsx'
 import { api } from '../api.ts'
 import { sidechatSubmitKeyOf, sidechatTabsModeOf } from '../prefs.ts'
 import {
@@ -437,6 +438,11 @@ export function builtinTabs(ctx: Context): readonly TabDescriptor[] {
       // The bottom terminal never declares a title override: the tab strip
       // reads the descriptor's own title.
       component: LazyTerminalBottom,
+      // The workspace-root picker: a session with secondary roots lets this
+      // tab's shell start in any of them (see terminal-root-menu.tsx).
+      rightActions: (ctx, scope, state, tab) => (
+        <TerminalRootMenu ctx={ctx} scope={scope} tab={tab} />
+      ),
       // Unmounting the view deliberately leaves the shell running (the host's
       // "a view survives DOM unmount" contract, and what makes a reload
       // reattach), so closing the TAB is the only thing that ends the process

@@ -50,7 +50,7 @@ import type { SidebarTab } from './state.ts'
 import { t } from './locales.ts'
 import { isDarkScheme, subscribeColorScheme } from './theme.ts'
 import {
-  bottomTerminalContentId, nextTerminalMeta, terminalInstanceOf, terminalRunOf, webTerminals,
+  bottomTerminalContentId, cdCommandFor, nextTerminalMeta, terminalCwdOf, terminalInstanceOf, terminalRunOf, webTerminals,
   type HostTerminalEnvironment, type HostTerminalView, type HostTerminalViewState,
 } from './terminal-client.ts'
 import { terminalClipboardKey } from './terminal-clipboard.ts'
@@ -154,7 +154,7 @@ export function TerminalBottomView({ ctx, scope, tab, visible }: TerminalBottomP
         </div>
       )}
       {state.info !== undefined && !missing && (
-        <TerminalScreen model={model} state={state} visible={visible} scheme={scheme} label={t('terminal')} />
+        <TerminalScreen model={model} state={state} visible={visible} scheme={scheme} label={t('terminal')} startDir={terminalCwdOf(tab)} />
       )}
       {state.error !== undefined && state.issue === undefined && (
         <p className={css.error} role="alert">{t('terminalError')}: {state.error}</p>
@@ -195,6 +195,8 @@ interface TerminalScreenProps {
   visible: boolean
   scheme: boolean
   label: string
+  /** The workspace root this shell should start in, when the tab picked one. */
+  startDir?: string
 }
 
 /**
@@ -202,7 +204,7 @@ interface TerminalScreenProps {
  * the MODEL: a status change re-renders around it, only a new terminal
  * (a "new terminal" mint, or the tab remounting) opens a new emulator.
  */
-function TerminalScreen({ model, state, visible, scheme, label }: TerminalScreenProps): ReactNode {
+function TerminalScreen({ model, state, visible, scheme, label, startDir }: TerminalScreenProps): ReactNode {
   const element = useRef<HTMLDivElement | null>(null)
   const emulator = useRef<Terminal | undefined>(undefined)
   const fit = useRef<FitAddon | undefined>(undefined)
@@ -304,6 +306,23 @@ function TerminalScreen({ model, state, visible, scheme, label }: TerminalScreen
   useEffect(() => {
     if (visible && writable) emulator.current?.focus()
   }, [visible, writable])
+
+  // The directory the user picked for this tab is applied once per (shell,
+  // directory): the host terminal service exposes no cwd, so a shell that
+  // starts in the session root is moved with one `cd` as soon as this view
+  // holds input. Keyed by the MODEL — one per content identity — so a "new
+  // terminal" (the run bump) sends its own line while a reattach, which
+  // replays the SAME shell, does not repeat it; a directory change
+  // mid-session (the tab's root picker) sends a fresh one.
+  const cdSent = useRef<{ model: HostTerminalView; dir: string } | undefined>(undefined)
+  useEffect(() => {
+    if (!writable || startDir === undefined) return
+    if (cdSent.current?.model === model && cdSent.current.dir === startDir) return
+    const line = cdCommandFor(startDir)
+    if (line === undefined) return
+    cdSent.current = { model, dir: startDir }
+    model.write(line)
+  }, [writable, startDir, model])
 
   return <div className={css.screen} ref={element} />
 }

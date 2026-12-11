@@ -231,6 +231,47 @@ export function terminalRunOf(tab: { meta?: unknown }): number {
   return typeof run === 'number' && Number.isSafeInteger(run) && run >= 0 ? run : 0
 }
 
+/** The persisted `tab.meta` field holding the directory this shell starts in. */
+export const CWD_FIELD = 'terminalCwd'
+
+/** The directory this tab's shell should start in, or undefined for the
+ *  session root. The host terminal service takes no cwd (its client face is
+ *  `view(sessionId, key, contentId, terminalId?, shellPath?)`), so the chosen
+ *  directory is applied by sending one `cd` after the shell attaches. */
+export function terminalCwdOf(tab: { meta?: unknown }): string | undefined {
+  const meta = tab.meta !== null && typeof tab.meta === 'object' && !Array.isArray(tab.meta)
+    ? tab.meta as Record<string, unknown>
+    : {}
+  const cwd = meta[CWD_FIELD]
+  return typeof cwd === 'string' && cwd !== '' ? cwd : undefined
+}
+
+/** Whether a shell path names PowerShell, whose quoting rule differs. */
+function isPowerShell(shellPath: string | undefined): boolean {
+  if (shellPath === undefined) return false
+  const base = shellPath.replace(/\\/g, '/').split('/').pop()?.toLowerCase() ?? ''
+  return base === 'pwsh' || base === 'pwsh.exe' || base === 'powershell' || base === 'powershell.exe'
+}
+
+/**
+ * The line that moves a freshly attached shell into `directory`.
+ *
+ * The directory is single-quoted for the shell it is sent to: POSIX escapes an
+ * embedded quote by closing the string (`'\''`), PowerShell by doubling it. A
+ * control character refuses the whole line — a newline would let a directory
+ * name carry a second command, and the path reaches here from a filesystem
+ * listing rather than from the user's keyboard. `undefined` means "nothing to
+ * send": the shell already starts in the session root.
+ * @param directory - the absolute directory to enter.
+ * @param shellPath - the selected shell, when the host reports one.
+ */
+export function cdCommandFor(directory: string, shellPath?: string): string | undefined {
+  // eslint-disable-next-line no-control-regex -- rejecting control characters is the point of this guard
+  if (directory === '' || /[\u0000-\u001f\u007f]/.test(directory)) return undefined
+  if (isPowerShell(shellPath)) return `Set-Location -LiteralPath '${directory.replace(/'/g, "''")}'\r`
+  return `cd '${directory.replace(/'/g, `'\\''`)}'\n`
+}
+
 /**
  * The `tab.meta` patch that mints the tab's next terminal.
  *
@@ -240,11 +281,19 @@ export function terminalRunOf(tab: { meta?: unknown }): number {
  * on the same key (`…terminal-bottom#1`) and the host, which memoizes one view
  * per `(sessionId, key)`, would hand two tabs the SAME shell. Legacy tabs carry
  * no instance and get none here, so their identity stays byte-identical.
+ *
+ * The chosen directory rides along for the same reason: a new shell in the same
+ * tab is still a shell in the directory the user picked for it.
  */
 export function nextTerminalMeta(tab: { meta?: unknown }): Record<string, unknown> {
   const instance = terminalInstanceOf(tab)
+  const cwd = terminalCwdOf(tab)
   const run = { [RUN_FIELD]: terminalRunOf(tab) + 1 }
-  return instance === undefined ? run : { [INSTANCE_FIELD]: instance, ...run }
+  return {
+    ...(instance === undefined ? {} : { [INSTANCE_FIELD]: instance }),
+    ...(cwd === undefined ? {} : { [CWD_FIELD]: cwd }),
+    ...run,
+  }
 }
 
 /**
