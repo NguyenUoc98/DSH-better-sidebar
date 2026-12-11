@@ -1331,7 +1331,7 @@ function buildApi(
 }
 
 /** The npm package name of this plugin, exactly as its Loader row declares it. */
-const SIDEBAR_PACKAGE_NAME = 'dsh-better-sidebar'
+const SIDEBAR_PACKAGE_NAME = '@uocnv1998/dsh-better-sidebar'
 
 /**
  * Profile entry id of the sibling `dsh-web-ui` right panel this sidebar yields

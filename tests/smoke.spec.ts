@@ -1823,7 +1823,10 @@ const invoke = async (route: SidebarWebRoute, method: string, payload: unknown):
 /** The Loader entry id this plugin's row is mounted under in these tests. */
 const ENTRY_ID = 'better-sidebar'
 /** The fiber that row owns; the plugin matches it by identity. */
-const PLUGIN_FIBER = { name: 'dsh-better-sidebar' }
+/** The npm package name this plugin's Loader row declares: `ownEntryId` matches
+ *  on it, so a rename has to land here too or every settings route goes dark. */
+const PLUGIN_PACKAGE = '@uocnv1998/dsh-better-sidebar'
+const PLUGIN_FIBER = { name: PLUGIN_PACKAGE }
 
 /**
  * A minimal settings FORMS seam: `describe`/`update`/`configure` over one
@@ -1893,7 +1896,7 @@ const mountWithSettings = (settings?: unknown, home?: string): SidebarWebRoute =
     // The plugin discovers its own settings entry id from the loader, so a
     // fake without these entries has NO settings face at all.
     loader: {
-      entries: () => [{ options: { id: ENTRY_ID, name: 'dsh-better-sidebar' }, fiber: PLUGIN_FIBER }],
+      entries: () => [{ options: { id: ENTRY_ID, name: PLUGIN_PACKAGE }, fiber: PLUGIN_FIBER }],
           // The real loader settles before a form is addressable; the fake
           // resolves immediately so the import runs on the same tick.
           await: () => Promise.resolve(),
@@ -2137,7 +2140,7 @@ describe('agent sidebar-open tool gating', () => {
       get: () => undefined,
       fiber: PLUGIN_FIBER,
       loader: {
-        entries: () => [{ options: { id: ENTRY_ID, name: 'dsh-better-sidebar' }, fiber: PLUGIN_FIBER }],
+        entries: () => [{ options: { id: ENTRY_ID, name: PLUGIN_PACKAGE }, fiber: PLUGIN_FIBER }],
         // Only a case that pins the post-loader re-evaluation settles it; the
         // default keeps the injection-time read the sole trigger.
         await: awaitLoader,
