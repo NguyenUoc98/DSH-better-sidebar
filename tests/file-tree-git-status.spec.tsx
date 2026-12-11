@@ -22,18 +22,32 @@ beforeAll(() => {
   Object.defineProperty(window.navigator, 'language', { value: 'en-US', configurable: true })
 })
 
-const { gitStatus } = vi.hoisted(() => ({ gitStatus: vi.fn() }))
+const { gitStatus, sessionCwd } = vi.hoisted(() => ({
+  gitStatus: vi.fn(),
+  // No repositories registered beside the root unless a test says so.
+  sessionCwd: vi.fn(async () => ({ roots: [] as string[] })),
+}))
 
 vi.mock('../src/client/api.ts', () => ({
   api: {
     fsTrees: async (_scope: unknown, paths: readonly string[]) => ({
-      levels: paths.map(path => ({ path, entries: [
-        { name: 'sub', path: '/tmp/sub', isDir: true },
-        { name: 'a.ts', path: '/tmp/a.ts', isDir: false },
-        { name: 'b.ts', path: '/tmp/b.ts', isDir: false },
-      ], truncated: false })),
+      levels: paths.map(path => ({
+        path,
+        // The host injects the repositories registered beside the session root
+        // as ordinary directory entries of that root's own listing.
+        entries: path === '/other'
+          ? [{ name: 'c.ts', path: '/other/c.ts', isDir: false }]
+          : [
+            { name: 'sub', path: '/tmp/sub', isDir: true },
+            { name: 'a.ts', path: '/tmp/a.ts', isDir: false },
+            { name: 'b.ts', path: '/tmp/b.ts', isDir: false },
+            { name: 'other', path: '/other', isDir: true },
+          ],
+        truncated: false,
+      })),
     }),
     gitStatus,
+    sessionCwd,
   },
   downloadUrl: () => '/sidebar/file',
   isOutsideWorkspaceMessage: () => false,
@@ -50,12 +64,28 @@ const REPO: GitStatusResult = {
   ],
 }
 
+/** The container workspace of the multi-root cases: /tmp is one repository of
+ *  two, /other the sibling the server answers for only when asked by name. */
+const CONTAINER: GitStatusResult = {
+  isRepo: true,
+  root: '/tmp',
+  repositories: ['/tmp', '/other'],
+  entries: [{ path: 'a.ts', xy: ' M' }],
+}
+
+const OTHER_REPO: GitStatusResult = {
+  isRepo: true,
+  root: '/other',
+  repositories: ['/tmp', '/other'],
+  entries: [{ path: 'c.ts', xy: ' M' }],
+}
+
 interface Harness {
   container: HTMLDivElement
   unmount: () => void
 }
 
-async function mountTree(): Promise<Harness> {
+async function mountTree(expanded: string[] = []): Promise<Harness> {
   const container = document.createElement('div')
   document.body.append(container)
   const root: Root = createRoot(container)
@@ -63,7 +93,7 @@ async function mountTree(): Promise<Harness> {
     root.render(createElement(FileTree, {
       sessionId: 'git-spec',
       cwd: '/tmp',
-      expanded: [],
+      expanded,
       revealed: [],
       onToggle: () => {},
       onOpenFile: () => {},
@@ -99,6 +129,8 @@ afterEach(() => {
   harness.unmount()
   document.body.innerHTML = ''
   gitStatus.mockReset()
+  sessionCwd.mockReset()
+  sessionCwd.mockImplementation(async () => ({ roots: [] }))
 })
 
 describe('FileTree git ink', () => {
@@ -135,6 +167,42 @@ describe('FileTree git ink', () => {
     const row = rowByName(harness.container, 'b.ts')
     expect(nameSpan(row).getAttribute('data-git-tone')).toBeNull()
     expect(row.querySelector('[class*="statusBadge"]')).toBeNull()
+  })
+
+  it('re-inks when another copy of the store invalidates the session', async () => {
+    // The editor's save runs in the lazy chunk bundle, whose own copy of the
+    // store broadcasts this event instead of calling this copy directly.
+    gitStatus.mockResolvedValue({ isRepo: true, root: '/tmp', entries: [] })
+    harness = await mountTree()
+    expect(nameSpan(rowByName(harness.container, 'a.ts')).getAttribute('data-git-tone')).toBeNull()
+
+    gitStatus.mockResolvedValue(REPO)
+    await act(async () => {
+      window.dispatchEvent(new CustomEvent('dsh-sidebar:git-invalidate', { detail: 'git-spec' }))
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+    const row = rowByName(harness.container, 'a.ts')
+    expect(nameSpan(row).getAttribute('data-git-tone')).toBe('modified')
+    expect(row.querySelector<HTMLElement>('[class*="statusBadge"]')?.textContent).toBe('M')
+  })
+
+  it('inks the rows of every repository beside a container root', async () => {
+    // A container workspace: the server resolves the tree's cwd to ONE of the
+    // registered repositories, so the other's rows need the sibling slot.
+    gitStatus.mockImplementation(async (scope: { repoRoot?: string }) =>
+      scope.repoRoot === '/other' ? OTHER_REPO : CONTAINER)
+    sessionCwd.mockResolvedValue({ roots: ['/tmp', '/other'] })
+    harness = await mountTree(['/other'])
+
+    // The root row of the sibling repository takes the tone of the change
+    // below it, and the changed file inside it is tinted and badged.
+    expect(nameSpan(rowByName(harness.container, 'other')).getAttribute('data-git-tone')).toBe('modified')
+    const file = rowByName(harness.container, 'c.ts')
+    expect(nameSpan(file).getAttribute('data-git-tone')).toBe('modified')
+    expect(file.querySelector<HTMLElement>('[class*="statusBadge"]')?.textContent).toBe('M')
+    // The primary repository's own file keeps its ink.
+    expect(nameSpan(rowByName(harness.container, 'a.ts')).getAttribute('data-git-tone')).toBe('modified')
   })
 
   it('degrades silently outside a repository', async () => {

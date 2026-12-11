@@ -334,7 +334,10 @@ export function useEditorGitGutter(options: EditorGitGutterOptions): ReadonlyMap
   // simply typing — megabytes of output per scan on a repository with an
   // unignored nested `node_modules` or package-manager store. The gutter is
   // allowed to lag; the file listing and the rest of the page are not.
-  const status = useGitStatus(scope, { visible: active, poll: false })
+  // `multiRoot`: an editor tab opened from the tree carries the container cwd
+  // and no repository of its own, so a file in ANY registered repository must
+  // still find its status entry (the gutter is drawn from it).
+  const status = useGitStatus(scope, { visible: active, poll: false, multiRoot: true })
   const entry = active ? status.statusOf(path) : undefined
   const [kinds, setKinds] = useState<ReadonlyMap<number, GitLineKind>>(EMPTY_KINDS)
 

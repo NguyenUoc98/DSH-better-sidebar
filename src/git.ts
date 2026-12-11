@@ -721,7 +721,7 @@ export async function blame(
   selected?: string,
 ): Promise<GitBlameLine[]> {
   try {
-    const root = await repoRoot(cwd, selected)
+    const root = await rootForPath(cwd, path, selected)
     const output = await runGit(root, [
       ...literalPathspec(path), 'blame', '--porcelain', '-L', `${String(startLine)},${String(endLine)}`, '--', path,
     ])
@@ -865,6 +865,41 @@ export async function repoRoot(cwd: string, selected?: string): Promise<string> 
     if (match !== undefined) return match
   }
   return roots[0]!
+}
+
+/** Whether `target` is `root` itself or lives under it, separator- and
+ *  case-insensitively on Windows (git reports forward slashes there). */
+function insideRoot(root: string, target: string): boolean {
+  const fold = (value: string): string => {
+    const slashed = value.replace(/[\\/]+/g, '/').replace(/\/+$/, '')
+    return process.platform === 'win32' ? slashed.toLowerCase() : slashed
+  }
+  const base = fold(root)
+  const path = fold(target)
+  return path === base || path.startsWith(`${base}/`)
+}
+
+/**
+ * The repository a path-addressed request belongs to: the caller's explicit
+ * checkout when it named one, else the discovered root that CONTAINS the path,
+ * else the default (first) root.
+ *
+ * A container workspace is not itself a repository — its repositories sit
+ * beside it — so the default root is the wrong one for every file outside it.
+ * The editor's gutter and blame tooltip address files by ABSOLUTE path from any
+ * of those roots and send no repository, so resolving per path is what keeps
+ * the uncommitted-change marks on a file in the second repository.
+ */
+async function rootForPath(cwd: string, path: string | undefined, selected?: string): Promise<string> {
+  if (selected !== undefined) return repoRoot(cwd, selected)
+  if (path !== undefined) {
+    const roots = await repoRoots(cwd)
+    if (roots.length > 1) {
+      const containing = roots.find(root => insideRoot(root, path))
+      if (containing !== undefined) return containing
+    }
+  }
+  return repoRoot(cwd)
 }
 
 /** Symbolic HEAD's real branch, including an unborn branch; rejects when detached. */
@@ -1129,7 +1164,7 @@ export async function diff(cwd: string, path: string | undefined, staged: boolea
  * from the status store instead.
  */
 export async function diffHead(cwd: string, path: string | undefined, selected?: string): Promise<string> {
-  const root = await repoRoot(cwd, selected)
+  const root = await rootForPath(cwd, path, selected)
   const literal = literalPathspec(path)
   const tail = path !== undefined ? ['--', path] : []
   try {

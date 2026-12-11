@@ -60,7 +60,7 @@
  * releases — eviction only ever takes a slot with no retained consumer and no
  * fetch in flight.
  */
-import { useCallback, useEffect, useSyncExternalStore } from 'react'
+import { useCallback, useEffect, useMemo, useSyncExternalStore } from 'react'
 import { api, type GitLineCounts, type GitStatusResult, type SessionScope } from '../api.ts'
 
 /** The semantic class of one changed path (drives the row's ink). */
@@ -243,6 +243,15 @@ interface Slot {
   index: Index | null
   /** The snapshot the current index was built from (identity compare). */
   indexSource: GitStatusResult | null
+  /** Repositories the host registered BESIDE this session's root (a multi-root
+   *  workspace). Only a slot that asked for them (`wantsRoots`) ever refreshes
+   *  the list, and only a slot without a `repoRoot` of its own has rows that
+   *  can span several repositories. */
+  hostRoots: readonly string[]
+  /** Bumped per roots read, so a late answer cannot overwrite a newer one. */
+  rootsGeneration: number
+  /** Whether a consumer draws rows for every registered repository. */
+  wantsRoots: boolean
 }
 
 /**
@@ -264,6 +273,9 @@ const SLOW_TIERS_MS = [750, 2_000, 5_000]
 const TIER_FACTORS: readonly (number | null)[] = [1, 2, 6, null]
 
 const slots = new Map<string, Slot>()
+
+/** No sibling repository (the common single-repository scope). */
+const NO_SIBLINGS: readonly Slot[] = []
 
 /**
  * The registry's hard ceiling. The primary rule is release-driven (see
@@ -318,6 +330,7 @@ function slotOf(scope: SessionScope, worktree: string | undefined): Slot {
     pollMs: POLL_BASE_MS, tier: 0, timer: undefined,
     listeners: new Set(),
     index: null, indexSource: null,
+    hostRoots: [], rootsGeneration: 0, wantsRoots: false,
   }
   slots.set(key, slot)
   return slot
@@ -341,12 +354,43 @@ function noteFetchDuration(slot: Slot, durationMs: number): void {
   reschedule(slot)
 }
 
+/**
+ * Re-read the repositories the host registered beside this session's root.
+ *
+ * Only a slot whose consumer draws rows for every root asks for them, and only
+ * a slot with no repository of its own has such rows: a repository scope's
+ * snapshot already covers every path under it. The list is bounded by the
+ * multi-root registry's own cap, and the host answers it from a stored
+ * document, so this costs no git process.
+ */
+function refreshHostRoots(slot: Slot): void {
+  if (!slot.wantsRoots || slot.repoRoot !== undefined) return
+  // A partial api surface (a spec or an embedder that mocked the client)
+  // simply has no roots: the primary snapshot still answers for one.
+  if (typeof api.sessionCwd !== 'function') return
+  const generation = ++slot.rootsGeneration
+  api.sessionCwd({ sessionId: slot.sessionId, cwd: slot.cwd })
+    .then((answer) => {
+      if (generation !== slot.rootsGeneration) return
+      const roots = answer.roots ?? []
+      if (roots.length === slot.hostRoots.length
+        && roots.every((root, index) => root === slot.hostRoots[index])) return
+      slot.hostRoots = roots
+      notify(slot)
+    })
+    .catch(() => { /* no roots: the primary snapshot is still the answer */ })
+}
+
 /** Fetch one snapshot; a concurrent call just marks the slot dirty. */
 function fetchSlot(slot: Slot): void {
   if (slot.running) {
     slot.pending = true
     return
   }
+  // The repositories registered beside the session root ride the same fetch:
+  // they are what a multi-root consumer's sibling slots are keyed by, and the
+  // host answers them from its own store (one bounded list, no git process).
+  refreshHostRoots(slot)
   slot.running = true
   const generation = ++slot.generation
   const wasLoading = slot.loading
@@ -467,15 +511,44 @@ function indexOf(slot: Slot): Index {
 }
 
 /**
- * Force a re-read of one session's git status (after stage/commit/discard,
- * or from a manual refresh). Queues one fetch when another is in flight.
- * Every live key of that session is refreshed, so the tree and the changes
- * page never disagree.
+ * The window event that carries one session's invalidation to EVERY copy of
+ * this module. The editor (CodeMirror) ships in a lazy chunk bundle, which the
+ * loader materializes as its own CJS closure — so that bundle carries a SECOND
+ * instance of this module with its own `slots` map, and a save inside it
+ * refreshed only that instance while the file tree's rows kept the core
+ * bundle's pre-save colours until the next slow poll. Same convention as
+ * `dsh-sidebar:refresh-files`.
  */
-export function invalidateGitStatus(sessionId: string): void {
+const INVALIDATE_EVENT = 'dsh-sidebar:git-invalidate'
+
+/** Re-read every live key of one session in THIS copy's registry. */
+function refreshSession(sessionId: string): void {
   for (const slot of slots.values()) {
     if (slot.sessionId === sessionId) fetchSlot(slot)
   }
+}
+
+/**
+ * Force a re-read of one session's git status (after stage/commit/discard, a
+ * save, or from a manual refresh). Queues one fetch when another is in flight.
+ * Every live key of that session is refreshed in every copy of the store, so
+ * the tree, the changes page and the editor's gutter never disagree.
+ */
+export function invalidateGitStatus(sessionId: string): void {
+  // Without a DOM (specs rendered to a string) the broadcast has nowhere to
+  // go; the caller's own copy is then the only one that exists.
+  if (typeof window === 'undefined') {
+    refreshSession(sessionId)
+    return
+  }
+  window.dispatchEvent(new CustomEvent(INVALIDATE_EVENT, { detail: sessionId }))
+}
+
+if (typeof window !== 'undefined') {
+  window.addEventListener(INVALIDATE_EVENT, (event) => {
+    const sessionId = (event as CustomEvent<unknown>).detail
+    if (typeof sessionId === 'string') refreshSession(sessionId)
+  })
 }
 
 /** The consumer-facing view of one key's status. */
@@ -500,40 +573,109 @@ export interface GitStatusView {
  * the slow tiers). `poll: false` is for a consumer that wants one reading and
  * event-driven refreshes — the editor's gutter — so it can never keep a git
  * process running in the background.
+ *
+ * `multiRoot: true` is for a consumer that draws rows for EVERY repository of
+ * a multi-root workspace container (the file tree, the editor's gutter). A
+ * container is not a repository: the server resolves it to the FIRST
+ * repository it discovered, so the slot's own snapshot answers for one of
+ * them and every file beside it would stay uninked. The others are read
+ * through SIBLING slots — one per repository, the same key the changes page
+ * uses once the user picks one — and their snapshots feed this view's path
+ * index alone: `snapshot` stays the primary repository's answer, which the
+ * changes page reads as ONE repository's list.
  */
 export function useGitStatus(
   scope: SessionScope,
-  options: { worktree?: string; visible?: boolean; pollMs?: number; poll?: boolean } = {},
+  options: { worktree?: string; visible?: boolean; pollMs?: number; poll?: boolean; multiRoot?: boolean } = {},
 ): GitStatusView {
-  const { worktree, visible = true, pollMs = POLL_BASE_MS, poll = true } = options
-  const slot = slotOf(scope, worktree)
+  const { worktree, visible = true, pollMs = POLL_BASE_MS, poll = true, multiRoot = false } = options
+  const { sessionId, cwd } = scope
+  const primary = slotOf(scope, worktree)
+  /**
+   * The repositories the host registered beside this scope's root, and the one
+   * the primary snapshot answered for. Both are read as STRINGS (the array is
+   * joined, the root normalized): the sibling list must keep its identity
+   * across a snapshot change, or every real edit would release and re-retain
+   * every slot — dropping the snapshots the rows are painted from.
+   */
+  const rootsKey = primary.hostRoots.join('\u0000')
+  const primaryRootKey = primary.snapshot?.root === undefined ? '' : normPath(primary.snapshot.root)
+  const siblings = useMemo(() => {
+    if (!multiRoot || rootsKey === '') return NO_SIBLINGS
+    return rootsKey.split('\u0000')
+      .filter(root => normPath(root) !== primaryRootKey)
+      .map(root => slotOf({ sessionId, cwd, repoRoot: root }, worktree))
+  }, [multiRoot, rootsKey, primaryRootKey, sessionId, cwd, worktree])
+  const viewSlots = useMemo(
+    () => (siblings.length === 0 ? [primary] : [primary, ...siblings]),
+    [primary, siblings],
+  )
   const subscribe = useCallback((listener: () => void) => {
-    slot.listeners.add(listener)
-    return () => { slot.listeners.delete(listener) }
-  }, [slot])
+    for (const slot of viewSlots) slot.listeners.add(listener)
+    return () => { for (const slot of viewSlots) slot.listeners.delete(listener) }
+  }, [viewSlots])
   // The third argument (server snapshot) keeps a consumer that is rendered to
   // a string alive — the editor does exactly that in the markdown specs, and
-  // the slot's version is 0 on both sides.
-  useSyncExternalStore(subscribe, () => slot.version, () => slot.version)
+  // the slots' versions are 0 on both sides.
+  const version = useCallback(
+    () => viewSlots.reduce((total, slot) => total + slot.version, 0),
+    [viewSlots],
+  )
+  useSyncExternalStore(subscribe, version, version)
 
   useEffect(() => {
     // Only a polling consumer states the cadence; a non-polling one must not
     // overwrite the rhythm the timer is actually running at.
-    if (poll) slot.pollMs = pollMs
+    if (poll) primary.pollMs = pollMs
     if (!visible) return undefined
-    retain(slot, poll)
-    return () => { release(slot, poll) }
-  }, [slot, visible, pollMs, poll])
+    // Ask for the sibling repositories BEFORE retaining: a slot another
+    // consumer already filled would otherwise serve its snapshot and never
+    // learn about the roots until its next poll.
+    if (multiRoot) {
+      primary.wantsRoots = true
+      refreshHostRoots(primary)
+    }
+    retain(primary, poll)
+    return () => { release(primary, poll) }
+    // The sibling list arrives ONE RENDER AFTER the primary's first answer
+    // (the roots are read from the host, the primary's repository from its
+    // snapshot). Holding the primary in its own effect keeps that arrival from
+    // releasing — and re-fetching, and briefly blanking — the slot the rows
+    // are already painted from.
+  }, [primary, multiRoot, visible, pollMs, poll])
 
-  const refresh = useCallback(() => { fetchSlot(slot) }, [slot])
-  const statusOf = useCallback(
-    (absolutePath: string) => indexOf(slot).files.get(normPath(absolutePath)),
-    [slot],
-  )
-  const dirTone = useCallback(
-    (absoluteDir: string) => indexOf(slot).dirs.get(normPath(absoluteDir)),
-    [slot],
-  )
+  useEffect(() => {
+    if (poll) for (const slot of siblings) slot.pollMs = pollMs
+    if (!visible) return undefined
+    for (const slot of siblings) retain(slot, poll)
+    return () => { for (const slot of siblings) release(slot, poll) }
+  }, [siblings, visible, pollMs, poll])
 
-  return { snapshot: slot.snapshot, loading: slot.loading, error: slot.error, refresh, statusOf, dirTone }
+  const refresh = useCallback(() => { for (const slot of viewSlots) fetchSlot(slot) }, [viewSlots])
+  const statusOf = useCallback((absolutePath: string) => {
+    const key = normPath(absolutePath)
+    for (const slot of viewSlots) {
+      const hit = indexOf(slot).files.get(key)
+      if (hit !== undefined) return hit
+    }
+    return undefined
+  }, [viewSlots])
+  const dirTone = useCallback((absoluteDir: string) => {
+    const key = normPath(absoluteDir)
+    let tone: GitTone | undefined
+    for (const slot of viewSlots) {
+      const hit = indexOf(slot).dirs.get(key)
+      if (hit !== undefined) tone = mergeDirTone(tone, hit)
+    }
+    return tone
+  }, [viewSlots])
+
+  return {
+    snapshot: primary.snapshot,
+    loading: primary.loading,
+    error: primary.error,
+    refresh,
+    statusOf,
+    dirTone,
+  }
 }

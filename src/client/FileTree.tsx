@@ -2046,7 +2046,9 @@ export function FileTree(props: {
 
   /** The tree's shared git status (the changes page reads the same snapshot);
    *  a parked tab unsubscribes from the poll. */
-  const gitStatus = useGitStatus({ sessionId, cwd }, { visible: visible !== false })
+  // `multiRoot` because the tree draws the rows of EVERY repository registered
+  // beside a container cwd: the slot's own snapshot answers for one of them.
+  const gitStatus = useGitStatus({ sessionId, cwd }, { visible: visible !== false, multiRoot: true })
 
   /**
    * Fold chains (VSCode "compact folders"): resolved ONCE per level-cache
