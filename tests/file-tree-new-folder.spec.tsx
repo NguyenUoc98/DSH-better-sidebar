@@ -141,7 +141,7 @@ function editorInput(container: HTMLElement): HTMLInputElement {
   return input
 }
 
-/** The editor row's indent (depth * 22 + 6) — proof of WHICH level hosts it. */
+/** The editor row's indent (depth * 14 + 6) — proof of WHICH level hosts it. */
 function editorIndent(container: HTMLElement): string {
   return editorInput(container).closest<HTMLElement>('[class*="explorerRow"]')?.style.paddingLeft ?? ''
 }
@@ -177,7 +177,7 @@ describe('FileTree new folder', () => {
     expect(input.placeholder).toBe('Folder name')
     // The root level's rows sit at depth 1 (22 + 6); the editor replaces the
     // level's first row.
-    expect(editorIndent(harness.container)).toBe('28px')
+    expect(editorIndent(harness.container)).toBe('20px')
     setNativeValue(input, 'newdir')
     const listings = fsTrees.mock.calls.length
     await act(async () => { pressKey(input, 'Enter') })
@@ -194,7 +194,7 @@ describe('FileTree new folder', () => {
     clickMenuitem('New folder')
     // The collapsed directory is expanded so its level can host the editor.
     expect(harness.toggled).toEqual(['/tmp/sub'])
-    expect(editorIndent(harness.container)).toBe('50px')
+    expect(editorIndent(harness.container)).toBe('34px')
     setNativeValue(editorInput(harness.container), 'inner')
     await act(async () => { pressKey(editorInput(harness.container), 'Enter') })
     expect(fsMkdir).toHaveBeenCalledWith({ sessionId: 's1', cwd: '/tmp' }, '/tmp/sub', 'inner')

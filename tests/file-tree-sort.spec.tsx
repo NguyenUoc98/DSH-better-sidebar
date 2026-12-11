@@ -132,7 +132,7 @@ interface Harness {
 /** Child row labels of the workspace root, in render order. */
 function rowNames(container: HTMLElement): string[] {
   return [...container.querySelectorAll<HTMLElement>('[class*="explorerRow"]')]
-    .filter(el => (el.style.paddingLeft === '28px'))
+    .filter(el => (el.style.paddingLeft === '20px'))
     .map(el => el.querySelector('[class*="explorerName"]')?.textContent ?? '')
 }
 

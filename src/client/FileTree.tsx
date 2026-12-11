@@ -335,7 +335,7 @@ const FileRow = memo(function FileRow(props: FileRowProps): ReactNode {
       data-dsh-revealed={revealed ? 'true' : undefined}
       data-dsh-selected={selected ? 'true' : undefined}
       aria-pressed={selected}
-      style={{ paddingLeft: depth * 22 + 6 }}
+      style={{ paddingLeft: depth * 14 + 6 }}
       title={entry.broken ? `${entry.path} — ${t('brokenSymlink')}` : entry.path}
       onClick={(event) => { actions.activate(event, entry.path, false) }}
       onKeyDown={(event: KeyboardEvent<HTMLDivElement>) => {
@@ -436,7 +436,7 @@ const DirRow = memo(function DirRow(props: DirRowProps): ReactNode {
       data-dsh-revealed={revealed ? 'true' : undefined}
       data-dsh-selected={selected ? 'true' : undefined}
       aria-pressed={selected}
-      style={{ paddingLeft: depth * 22 + 6 }}
+      style={{ paddingLeft: depth * 14 + 6 }}
       // A folded row renders the whole chain (`a/b/c`) and a plain click
       // toggles every link at once, so the breadcrumb opens and closes as one.
       // EVERY directory row carries its full path here — a single-segment row
@@ -2137,7 +2137,7 @@ export function FileTree(props: {
     <div
       key={entry.path}
       className={clsx(css.explorerRow, css.explorerRenaming)}
-      style={{ paddingLeft: depth * 22 + 6 }}
+      style={{ paddingLeft: depth * 14 + 6 }}
     >
       {entry.isDir
         ? dirRowIcon(entry.path, expandedSet.has(entry.path))
@@ -2172,7 +2172,7 @@ export function FileTree(props: {
    *  interaction contract as the rename editor (Enter commits, Escape
    *  cancels, blur commits, conservatively IME-guarded). */
   const renderNewFolderRow = (dir: string, depth: number): ReactNode => (
-    <div className={clsx(css.explorerRow, css.explorerRenaming)} style={{ paddingLeft: depth * 22 + 6 }}>
+    <div className={clsx(css.explorerRow, css.explorerRenaming)} style={{ paddingLeft: depth * 14 + 6 }}>
       {dirRowIcon(dir, true)}
       <input
         ref={renameInputRef}
@@ -2210,7 +2210,7 @@ export function FileTree(props: {
     const typed = newFile?.value.trim() ?? ''
     const probe = joinChild(dir, typed === '' ? 'untitled' : typed)
     return (
-      <div className={clsx(css.explorerRow, css.explorerRenaming)} style={{ paddingLeft: depth * 22 + 6 }}>
+      <div className={clsx(css.explorerRow, css.explorerRenaming)} style={{ paddingLeft: depth * 14 + 6 }}>
         {service !== undefined ? service.fileIcon(probe, 14) : builtinFileIcon(probe, 14)}
         <input
           ref={renameInputRef}
@@ -2257,7 +2257,7 @@ export function FileTree(props: {
       return (
         <>
           {head}
-          <div className={css.explorerRow} style={{ paddingLeft: depth * 22 + 6 }}>{t('loading')}</div>
+          <div className={css.explorerRow} style={{ paddingLeft: depth * 14 + 6 }}>{t('loading')}</div>
         </>
       )
     }
@@ -2267,7 +2267,7 @@ export function FileTree(props: {
       return (
         <>
           {head}
-          <div className={clsx(css.explorerRow, css.explorerError)} style={{ paddingLeft: depth * 22 + 6 }}>
+          <div className={clsx(css.explorerRow, css.explorerError)} style={{ paddingLeft: depth * 14 + 6 }}>
             {level.error}
           </div>
         </>

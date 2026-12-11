@@ -59,7 +59,7 @@ interface Harness {
 /** The root level's child rows, in render order. */
 function renderedNames(container: HTMLElement): string[] {
   return [...container.querySelectorAll<HTMLElement>('[class*="explorerRow"]')]
-    .filter(el => el.style.paddingLeft === '28px')
+    .filter(el => el.style.paddingLeft === '20px')
     .map(el => el.querySelector('[class*="explorerName"]')?.textContent ?? '')
 }
 

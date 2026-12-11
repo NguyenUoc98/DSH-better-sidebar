@@ -809,8 +809,8 @@ body[data-dsh-sidebar-dragging] .bottomPanel {
   position: relative;
   display: flex;
   align-items: center;
-  gap: 6px;
-  /* border-box keeps the inline indent padding (depth * 22 + 6) INSIDE the
+  gap: 4px;
+  /* border-box keeps the inline indent padding (depth * 14 + 6) INSIDE the
      row's 100% width — without it deep rows overflow and force a horizontal
      scrollbar on the tree body. */
   box-sizing: border-box;
